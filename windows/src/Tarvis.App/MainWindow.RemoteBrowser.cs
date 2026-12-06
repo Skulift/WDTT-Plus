@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Markup;
 using Microsoft.Web.WebView2.Core;
 using Tarvis.Core;
 using Tarvis.Protocol;
+using Tarvis.Platform;
 
 namespace Tarvis.App;
 
@@ -23,7 +24,7 @@ internal sealed partial class MainWindow
             Commit(candidate);
         }
         string owner = profiles.Profiles[slot].BrowserId;
-        string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tarvis");
+        string root = TarvisUserData.Root;
         var storage = new BrowserProfileStorage(root, BrowserProfileStorage.Scope(profiles, slot)); storage.Prepare();
         var state = new BrowserSession(); using var lifetime = new CancellationTokenSource();
         using var phase = new CancellationTokenSource();

@@ -7,7 +7,7 @@ public static class FailureLog
 {
     private static readonly object gate = new();
     private static long lastTimestamp;
-    private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tarvis", "interface-errors.log");
+    private static string FilePath => Path.Combine(TarvisUserData.Root, "interface-errors.log");
     public static long Record(Exception error, FailureArea area, string? code = null, JournalOperation? operation = null)
     {
         var at = DateTimeOffset.UtcNow;

@@ -1,4 +1,4 @@
-﻿Set-StrictMode -Version Latest
+Set-StrictMode -Version Latest
 
 # Только результаты, созданные этим механизмом. Пользовательские каталоги и
 # старые немаркированные пакеты никогда не удаляются/не заменяются автоматически.
@@ -29,7 +29,7 @@ function Assert-TarvisArtifactOwner([string]$Path, [string]$Kind) {
     $value = Get-Content -LiteralPath $marker -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($value.format -ne 1 -or $value.kind -ne $Kind) { throw 'Владелец каталога результатов не подтверждён.' }
 }
-function New-TarvisArtifactOutput([string]$Directory, [ValidateSet('payload-x64','payload-arm64','msi-x64','setup-x64','release-x64')][string]$Kind) {
+function New-TarvisArtifactOutput([string]$Directory, [ValidateSet('payload-x64','payload-arm64','msi-x64','setup-x64','release-x64','portable-x64')][string]$Kind) {
     $published = [IO.Path]::GetFullPath($Directory)
     $parent = [IO.Path]::GetDirectoryName($published)
     if (-not $parent -or -not [IO.Path]::GetFileName($published)) { throw 'Нужен отдельный каталог результатов.' }

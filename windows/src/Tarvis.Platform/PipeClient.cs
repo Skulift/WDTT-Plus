@@ -11,8 +11,18 @@ namespace Tarvis.Platform;
 
 public sealed class PipeClient
 {
+    private static Func<RpcRequest, CancellationToken, Task<RpcResponse>>? portableCall;
+    public static bool IsPortable => portableCall != null;
+    public static void SetPortableTransport(Func<RpcRequest, CancellationToken, Task<RpcResponse>> call)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        if (Interlocked.CompareExchange(ref portableCall, call, null) != null)
+            throw new InvalidOperationException("Portable transport has already been initialized.");
+    }
+
     public async Task<RpcResponse> CallAsync(RpcRequest request, CancellationToken token = default)
     {
+        if (portableCall is { } call) return await call(request, token);
         if (IsConfiguredForAnotherUser()) throw new LocalServiceAccessException("service_other_user");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
@@ -32,6 +42,7 @@ public sealed class PipeClient
     // Missing/unreadable policy is unknown, never permission to skip stopping it.
     public static bool IsConfiguredForAnotherUser()
     {
+        if (IsPortable) return false;
         try
         {
             using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
@@ -66,6 +77,7 @@ public sealed class PipeClient
     // not proof that the VPN stopped, so an explicit exit must keep its owner.
     public static bool IsServiceStopped()
     {
+        if (IsPortable) return false;
         nint manager = OpenSCManager(null, null, 1);
         if (manager == 0) return false;
         try

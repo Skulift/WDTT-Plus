@@ -54,11 +54,11 @@ internal sealed partial class MainWindow : Window
         if (backgroundStartup) startupVisibility = new(WinRT.Interop.WindowNative.GetWindowHandle(this));
         Closed += (_, _) => AllowForegroundPresentation();
         managed = new(vault, remoteGateway);
-        Title = "TARVIS · Windows";
+        Title = PipeClient.IsPortable ? "TARVIS · Portable" : "TARVIS · Windows";
         try { profiles = vault.Load(); }
         catch { profiles = new(); notice.Text = "Хранилище профилей недоступно. Сохранение отключено до восстановления."; vaultAvailable = false; }
         InitializeInterfaceMode();
-        InitializeStartupPreferences(backgroundStartup);
+        if (!PipeClient.IsPortable) InitializeStartupPreferences(backgroundStartup);
         BuildShell();
         loading = true;
         slots.ItemsSource = profiles.Profiles.Select(ProfileChoice).ToArray(); slots.SelectedIndex = profiles.SelectedSlot;
@@ -87,17 +87,18 @@ internal sealed partial class MainWindow : Window
             if (e.WindowActivationState != WindowActivationState.Deactivated)
             { WindowAttention.Clear(this); RequestProfileStatus(); _ = CheckApplicationUpdatesAutomaticallyAsync(true); }
         };
-        AppWindow.Closing += (_, e) =>
+        AppWindow.Closing += async (_, e) =>
         {
             // Hiding the owner must cancel its modal prompt as well, otherwise
             // restoring from the tray can leave the window permanently busy.
             activeDialog?.Hide();
-            if (!closing && tray != null) { e.Cancel = true; AppWindow.Hide(); }
+            if (!closing && PipeClient.IsPortable) { e.Cancel = true; await ExitAsync(); }
+            else if (!closing && tray != null) { e.Cancel = true; AppWindow.Hide(); }
         };
         automaticStatusEnabled = true;
         profileStatusTimer.Tick += async (_, _) => await RefreshProfileStatusAutomaticallyAsync(interaction: false);
         profileStatusTimer.Start(); Closed += (_, _) => profileStatusTimer.Stop();
-        InitializeApplicationUpdates();
+        if (!PipeClient.IsPortable) InitializeApplicationUpdates();
         InitializeCatalogRefresh();
     }
     internal void AllowForegroundPresentation()

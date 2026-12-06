@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.17763.0</TargetFramework>
+    <AssemblyName>TARVIS.Portable</AssemblyName>
+    <Title>TARVIS Portable</Title>
+    <Description>Портативный VPN-клиент TARVIS для Windows</Description>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <ApplicationIcon>$(PortableIcon)</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(PortablePayload)" LogicalName="Tarvis.Portable.Payload.zip" />
+    <AssemblyMetadata Include="PayloadSha256" Value="$(PortablePayloadSha256)" />
+  </ItemGroup>
+  <Target Name="ValidatePortableInputs" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(PortablePayload)') Or !Exists('$(PortableIcon)')" Text="Используйте windows/portable/build.ps1 для сборки." />
+    <Error Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(PortablePayloadSha256)', '^[a-f0-9]{64}$')) != 'True'" Text="Нужен SHA-256 портативного пакета." />
+  </Target>
+</Project>

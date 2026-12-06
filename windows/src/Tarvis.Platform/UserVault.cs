@@ -8,7 +8,7 @@ namespace Tarvis.Platform;
 public sealed class UserVault : IProfileVault
 {
     private readonly ProfileRepository repository = new(
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tarvis"), new DpapiProtection());
+        TarvisUserData.Root, new DpapiProtection());
     public ProfileStore Load() => repository.Load();
     public void Save(ProfileStore value) => repository.Save(value);
 

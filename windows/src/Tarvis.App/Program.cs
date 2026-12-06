@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
 using Tarvis.Core;
 using Tarvis.Platform;
+using Tarvis.Service;
 using System.Security.Principal;
 
 namespace Tarvis.App;
@@ -16,11 +17,19 @@ internal static class Program
         {
             if (args.ExceptionObject is Exception error) FailureLog.Record(error, FailureArea.Runtime);
         };
-        ApplicationIdentity.Initialize();
+        string[] arguments = Environment.GetCommandLineArgs().Skip(1).ToArray();
+        bool portable = arguments is ["--portable", _];
+        if (portable)
+        {
+            TarvisUserData.UsePortableRoot(arguments[1]);
+            Directory.CreateDirectory(TarvisUserData.Root);
+        }
+
+        ApplicationIdentity.Initialize(portable);
         WinRT.ComWrappersSupport.InitializeComWrappers();
         using var user = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
         string sid = user.User?.Value ?? throw new InvalidOperationException("Windows user is unavailable");
-        var instance = AppInstance.FindOrRegisterForKey("Tarvis.App.v1." + sid);
+        var instance = AppInstance.FindOrRegisterForKey((portable ? "Tarvis.Portable.v1." : "Tarvis.App.v1.") + sid);
         if (!instance.IsCurrent)
         {
             if (Environment.GetCommandLineArgs().Skip(1).SequenceEqual(["--startup"])) return;
@@ -28,19 +37,28 @@ internal static class Program
             instance.RedirectActivationToAsync(AppInstance.GetCurrent().GetActivatedEventArgs()).AsTask().GetAwaiter().GetResult();
             return;
         }
-        Application.Start(initialization =>
+        PortableTransport? runtime = portable ? new() : null;
+        if (runtime != null) PipeClient.SetPortableTransport(runtime.CallAsync);
+        try
         {
-            var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread());
-            SynchronizationContext.SetSynchronizationContext(context);
-            _ = new DesktopApp(instance);
-        });
+            Application.Start(initialization =>
+            {
+                var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread());
+                SynchronizationContext.SetSynchronizationContext(context);
+                _ = new DesktopApp(instance);
+            });
+        }
+        finally
+        {
+            if (runtime != null) Task.Run(async () => await runtime.DisposeAsync()).GetAwaiter().GetResult();
+        }
     }
 }
 
 internal static class ApplicationIdentity
 {
     internal const string Id = "Ivan45.Tarvis";
-    internal static void Initialize() => _ = SetCurrentProcessExplicitAppUserModelID(Id);
+    internal static void Initialize(bool portable) => _ = SetCurrentProcessExplicitAppUserModelID(portable ? Id + ".Portable" : Id);
     [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     private static extern int SetCurrentProcessExplicitAppUserModelID(string id);
 }

@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Tarvis.Protocol;
 using Tarvis.Core;
+using Tarvis.Platform;
 
 namespace Tarvis.App;
 
@@ -73,7 +74,7 @@ internal sealed partial class MainWindow
         Help(profileConnectionAction, "Показать действующее подключение. Для прокси здесь находятся адреса, ссылки и QR-коды для компьютера и других устройств.");
         AddCard("Что подключать", "VPN защищает трафик Windows. Прокси используется только программами, в которых он отдельно настроен.", mode, profileConnectionAction);
         proxySettings = ProxySettingsView(); body.Children.Add(proxySettings);
-        vpnSharingSettings = VpnSharingSettingsView(); body.Children.Add(vpnSharingSettings);
+        if (!PipeClient.IsPortable) { vpnSharingSettings = VpnSharingSettingsView(); body.Children.Add(vpnSharingSettings); }
         AddCard("Режим ВК", "", VkModeControls());
         var workerControls = new StackPanel { Spacing = 4 }; workerControls.Children.Add(workers); workerControls.Children.Add(workerLimit);
         body.Children.Add(Details("Дополнительные параметры подключения",
@@ -113,11 +114,11 @@ internal sealed partial class MainWindow
         };
         AddCard("Обратная связь", "", Button("Сообщить об ошибке или предложить улучшение", OpenIssueChooserAsync));
         AddCard("Оформление", "Используйте тему Windows или выберите оформление приложения.", theme);
-        AddCard("Автозапуск", "", StartupControl());
+        if (!PipeClient.IsPortable) AddCard("Автозапуск", "", StartupControl());
         AddCard("Сохранённые настройки подключений", "Загрузите последние настройки с этого компьютера, если они изменились вне текущего окна.",
             Paragraph("Несохранённые изменения будут заменены после подтверждения."),
             Button("Загрузить сохранённые настройки", ReloadProfilesAsync));
-        AddCard("Обновления", "Приложение проверяет выпуски на GitHub и предлагает обновление. Перед установкой проверяются подлинность, версия и содержимое пакета. Установка — только с вашего подтверждения.",
+        if (!PipeClient.IsPortable) AddCard("Обновления", "Приложение проверяет выпуски на GitHub и предлагает обновление. Перед установкой проверяются подлинность, версия и содержимое пакета. Установка — только с вашего подтверждения.",
             automaticUpdates, updateInterval, updateChannel, updateCheckStatus,
             ActionRow("Новая версия", "Проверить доступные обновления приложения.", "Проверить обновления", CheckApplicationUpdatesAsync),
             Details("Другие действия",

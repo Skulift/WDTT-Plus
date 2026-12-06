@@ -42,5 +42,11 @@
   </Target>
   <ItemGroup>
     <ProjectReference Include="..\Tarvis.Admin\Tarvis.Admin.csproj" />
+    <ProjectReference Include="..\Tarvis.Service\Tarvis.Service.csproj" />
   </ItemGroup>
+  <Target Name="ExcludeServiceLauncherFromDesktop" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.RelativePath)' == 'Tarvis.Service.exe' Or '%(ResolvedFileToPublish.RelativePath)' == 'Tarvis.Service.runtimeconfig.json' Or '%(ResolvedFileToPublish.RelativePath)' == 'Tarvis.Service.deps.json'" />
+    </ItemGroup>
+  </Target>
 </Project>

@@ -99,8 +99,8 @@ internal sealed partial class MainWindow
         VkCallsPreflight = vkMode.SelectedIndex != 1 && vkCalls.IsChecked == true, CaptchaMode = captchaMode.SelectedIndex switch { 1 => "wv", 2 => "rjs", _ => "auto" },
         ProxyUdp = proxyUdp.IsChecked == true, ProxyAuthentication = proxyAuth.IsChecked == true,
         ProxyUsername = proxyUser.Text, ProxyPassword = proxyPassword.Password,
-        ProxyAccess = proxyAccess.SelectedIndex switch { 1 => "lan", 2 => "both", _ => "device" }, ProxyInterface = proxyInterfaceId,
-        MobileUseHostVpn = mobileHostVpn.IsOn, VpnSharing = vpnSharingToggle.IsOn, VpnSharingInterface = VpnSharingPolicy.SaveSelection(vpnSharingInterfaceId, vpnSharingMobileSelection || MobileVpnSharing.IsWifiDirect(vpnSharingInterfaceId))
+        ProxyAccess = PipeClient.IsPortable ? "device" : proxyAccess.SelectedIndex switch { 1 => "lan", 2 => "both", _ => "device" }, ProxyInterface = proxyInterfaceId,
+        MobileUseHostVpn = mobileHostVpn.IsOn, VpnSharing = !PipeClient.IsPortable && vpnSharingToggle.IsOn, VpnSharingInterface = VpnSharingPolicy.SaveSelection(vpnSharingInterfaceId, vpnSharingMobileSelection || MobileVpnSharing.IsWifiDirect(vpnSharingInterfaceId))
     };
     private async Task CopyProfileAsync()
     {

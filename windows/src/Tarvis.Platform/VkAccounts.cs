@@ -7,7 +7,7 @@ namespace Tarvis.Platform;
 // Copies and a replacement in the same slot never inherit the account ID.
 public sealed class VkAccounts : IAsyncDisposable
 {
-    public static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tarvis");
+    public static string Root => TarvisUserData.Root;
     private readonly Dictionary<string, VkAccountRuntime> actors = [];
     public VkAccountRuntime Get(ProfileStore store, int slot)
     {

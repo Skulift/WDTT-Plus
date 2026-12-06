@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 using Tarvis.Core;
 using Tarvis.Protocol;
+using Tarvis.Platform;
 
 namespace Tarvis.App;
 
@@ -57,7 +58,7 @@ internal sealed partial class MainWindow
             "Закрытие окна отменит " + operation + ". Данные этого окна не сохраняются в профиле TARVIS.");
         var panel = new StackPanel { Spacing = 8 }; panel.Children.Add(explanation); panel.Children.Add(browser);
         var dialog = Dialog(checking ? "CAPTCHA · Проверка VK-хешей" : "CAPTCHA", panel); dialog.CloseButtonText = checking ? "Отменить проверку" : "Отменить подключение";
-        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tarvis", "captcha-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(TarvisUserData.Root, "captcha-" + Guid.NewGuid().ToString("N"));
         var success = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         bool closed = false, initialized = false;
         long automaticDeadline = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 18;
