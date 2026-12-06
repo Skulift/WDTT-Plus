@@ -16,7 +16,8 @@ if ($out.StartsWith($payload + [IO.Path]::DirectorySeparatorChar, [StringCompari
     $out -eq $payload) { throw 'Каталог результата должен находиться вне файлов клиента.' }
 
 $artifact = New-TarvisArtifactOutput $out 'portable-x64'
-$work = Join-Path $artifact.Stage 'work'
+$temporaryRoot = (Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path
+$work = Join-Path $temporaryRoot ('tarvis-portable-build-' + [guid]::NewGuid().ToString('N'))
 try {
     $application = Join-Path $payload 'app'
     $service = Join-Path $payload 'service'
@@ -69,10 +70,16 @@ try {
     Copy-Item -LiteralPath $candidate -Destination $installer
     (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant() |
         Set-Content -LiteralPath ($installer + '.sha256') -Encoding ascii
-    $resolvedWork = (Resolve-Path -LiteralPath $work).Path
-    $resolvedStage = (Resolve-Path -LiteralPath $artifact.Stage).Path
-    if ($resolvedWork -ne (Join-Path $resolvedStage 'work')) { throw 'Папка промежуточных файлов вышла за пределы сборки.' }
-    Remove-Item -LiteralPath $resolvedWork -Recurse -Force
     Complete-TarvisArtifactOutput $artifact
     Write-Host "Создан портативный EXE: $(Join-Path $out ([IO.Path]::GetFileName($installer)))"
-} finally { Close-TarvisArtifactOutput $artifact }
+} finally {
+    try {
+        if (Test-Path -LiteralPath $work) {
+            $resolvedWork = (Resolve-Path -LiteralPath $work).Path
+            if ($resolvedWork -eq $work -and [IO.Path]::GetDirectoryName($resolvedWork) -eq $temporaryRoot) {
+                try { Remove-Item -LiteralPath $resolvedWork -Recurse -Force -ErrorAction Stop }
+                catch { Write-Verbose "Windows ещё использует временные файлы сборки: $resolvedWork" }
+            }
+        }
+    } finally { Close-TarvisArtifactOutput $artifact }
+}
