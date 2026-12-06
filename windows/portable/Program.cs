@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
+using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 
 namespace Tarvis.Portable;
@@ -56,10 +57,10 @@ internal static class Program
         string basePath = Path.GetDirectoryName(executable) ?? throw new IOException("Папка EXE недоступна.");
         using var pins = new DirectoryPins();
         pins.LockPath(basePath);
-        var root = new DirectoryInfo(Path.Combine(basePath, "TARVIS-portable"));
-        EnsurePrivateFolder(root, pins);
+        var (root, previousData) = OpenPrivateFolder(basePath, pins);
         using var session = new FileStream(Path.Combine(root.FullName, ".session"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         string data = Directory.CreateDirectory(Path.Combine(root.FullName, "data")).FullName;
+        if (previousData != null) RecoverProfileData(previousData, data);
         using var package = OpenPackage(out string fingerprint);
         string runtime = Path.Combine(root.FullName, "app-" + fingerprint[..16]);
         if (!Directory.Exists(runtime)) ExtractPackage(package, runtime);
@@ -114,32 +115,117 @@ internal static class Program
         }
     }
 
-    private static void EnsurePrivateFolder(DirectoryInfo directory, DirectoryPins pins)
+    private static (DirectoryInfo Folder, string? PreviousData) OpenPrivateFolder(string basePath, DirectoryPins pins)
     {
-        if (!directory.Exists)
+        DirectoryInfo? empty = null;
+        string? previous = null;
+        DateTime newestProfile = DateTime.MinValue;
+        for (int index = 1; index <= 64; index++)
         {
-            var security = new DirectorySecurity();
-            security.SetOwner(Administrators);
-            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-            foreach (var identity in new[] { Administrators, SystemAccount })
-                security.AddAccessRule(new(identity, FileSystemRights.FullControl, ChildFilesAndDirectories, PropagationFlags.None, AccessControlType.Allow));
-            // Child owners must not gain implicit WRITE_DAC from a non-elevated token.
-            security.AddAccessRule(new(OwnerRights, FileSystemRights.ReadPermissions, ChildFilesAndDirectories, PropagationFlags.None, AccessControlType.Allow));
-            directory.Create(security);
+            string name = index == 1 ? "TARVIS-portable" : $"TARVIS-portable-{index}";
+            var candidate = new DirectoryInfo(Path.Combine(basePath, name));
+            if (!candidate.Exists)
+            {
+                if (!File.Exists(candidate.FullName)) empty ??= candidate;
+                continue;
+            }
+
+            try
+            {
+                using var review = new DirectoryPins();
+                review.LockDirectory(candidate.FullName);
+                if (IsPrivateFolder(candidate))
+                {
+                    pins.LockDirectory(candidate.FullName);
+                    return (candidate, previous);
+                }
+
+                // Moving a folder across volumes can replace its DACL. Treat
+                // the unpacked binaries as untrusted and recover only profiles.
+                string data = Path.Combine(candidate.FullName, "data");
+                string profile = Path.Combine(data, "profiles.dpapi");
+                if (!Directory.Exists(data) || (File.GetAttributes(data) & FileAttributes.ReparsePoint) != 0 ||
+                    !File.Exists(profile) || (File.GetAttributes(profile) & FileAttributes.ReparsePoint) != 0) continue;
+                DateTime modified = File.GetLastWriteTimeUtc(profile);
+                if (modified >= newestProfile) { previous = data; newestProfile = modified; }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception)
+            { /* An unreadable or redirected directory cannot provide a runtime or profiles. */ }
         }
 
-        pins.LockDirectory(directory.FullName);
+        if (empty == null) throw new IOException("Рядом с EXE не удалось найти свободную папку для TARVIS.");
+        var security = new DirectorySecurity();
+        security.SetOwner(Administrators);
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        foreach (var identity in new[] { Administrators, SystemAccount })
+            security.AddAccessRule(new(identity, FileSystemRights.FullControl, ChildFilesAndDirectories, PropagationFlags.None, AccessControlType.Allow));
+        // Child owners must not gain implicit WRITE_DAC from a non-elevated token.
+        security.AddAccessRule(new(OwnerRights, FileSystemRights.ReadPermissions, ChildFilesAndDirectories, PropagationFlags.None, AccessControlType.Allow));
+        empty.Create(security);
+        pins.LockDirectory(empty.FullName);
+        if (!IsPrivateFolder(empty)) throw new UnauthorizedAccessException("Не удалось защитить новую папку TARVIS. Запустите EXE из локальной папки NTFS.");
+        return (empty, previous);
+    }
+
+    private static bool IsPrivateFolder(DirectoryInfo directory)
+    {
         var access = directory.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner);
         var rules = access.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToArray();
-        if (!access.AreAccessRulesProtected || !Administrators.Equals(access.GetOwner(typeof(SecurityIdentifier))) ||
-            rules.Length != 3 || !HasOnlyExpectedRule(Administrators, FileSystemRights.FullControl) ||
-            !HasOnlyExpectedRule(SystemAccount, FileSystemRights.FullControl) || !HasOnlyExpectedRule(OwnerRights, FileSystemRights.ReadPermissions))
-            throw new UnauthorizedAccessException("Недостаточная защита папки TARVIS-portable. Переместите EXE в другую локальную папку NTFS.");
+        return access.AreAccessRulesProtected && Administrators.Equals(access.GetOwner(typeof(SecurityIdentifier))) &&
+            rules.Length == 3 && HasOnlyExpectedRule(Administrators, FileSystemRights.FullControl) &&
+            HasOnlyExpectedRule(SystemAccount, FileSystemRights.FullControl) && HasOnlyExpectedRule(OwnerRights, FileSystemRights.ReadPermissions);
 
         bool HasOnlyExpectedRule(SecurityIdentifier identity, FileSystemRights rights) =>
             rules.Count(rule => rule.IdentityReference.Equals(identity) && rule.AccessControlType == AccessControlType.Allow &&
                 (rule.FileSystemRights & ~FileSystemRights.Synchronize) == (rights & ~FileSystemRights.Synchronize) &&
                 rule.InheritanceFlags == ChildFilesAndDirectories && rule.PropagationFlags == PropagationFlags.None) == 1;
+    }
+
+    private static void RecoverProfileData(string previous, string current)
+    {
+        string profile = Path.Combine(current, "profiles.dpapi");
+        if (File.Exists(profile)) return;
+        try
+        {
+            using var pins = new DirectoryPins();
+            pins.LockPath(previous);
+            if (!TryCopyProfileFile(Path.Combine(previous, "profiles.dpapi"), profile)) return;
+            string accounts = Path.Combine(previous, "vk-account");
+            if (!Directory.Exists(accounts)) return;
+            pins.LockDirectory(accounts);
+            foreach (var account in new DirectoryInfo(accounts).EnumerateDirectories().Take(32))
+            {
+                if (!Regex.IsMatch(account.Name, @"\A[a-f0-9]{64}\z") || (account.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                using var accountPin = new DirectoryPins();
+                accountPin.LockDirectory(account.FullName);
+                string target = Directory.CreateDirectory(Path.Combine(current, "vk-account", account.Name)).FullName;
+                // Keep a pending logout fence before copying the encrypted account.
+                TryCopyProfileFile(Path.Combine(account.FullName, "logout.pending"), Path.Combine(target, "logout.pending"));
+                TryCopyProfileFile(Path.Combine(account.FullName, "account.dpapi"), Path.Combine(target, "account.dpapi"));
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception)
+        { /* Do not block startup or modify the original data when recovery is unavailable. */ }
+    }
+
+    private static bool TryCopyProfileFile(string original, string destination)
+    {
+        if (File.Exists(destination)) return true;
+        if (!File.Exists(original)) return false;
+        const uint genericRead = 0x80000000, shareRead = 1, openExisting = 3, openReparsePoint = 0x00200000;
+        using var file = CreateFile(original, genericRead, shareRead, 0, openExisting, openReparsePoint, 0);
+        if (file.IsInvalid || (File.GetAttributes(original) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) return false;
+        using var input = new FileStream(file, FileAccess.Read);
+        if (input.Length is < 1 or > 262144) return false;
+        string stage = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var output = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            { input.CopyTo(output); output.Flush(true); }
+            File.Move(stage, destination);
+            return true;
+        }
+        finally { if (File.Exists(stage)) File.Delete(stage); }
     }
 
     // Pin the path while the elevated GUI and its DLLs are in use. A junction or

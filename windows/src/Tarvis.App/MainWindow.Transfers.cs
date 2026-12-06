@@ -5,6 +5,7 @@ using Microsoft.Windows.Storage.Pickers;
 using Windows.ApplicationModel.Activation;
 using Windows.ApplicationModel.DataTransfer;
 using Tarvis.Core;
+using Tarvis.Platform;
 using Tarvis.Protocol;
 using System.Runtime.InteropServices;
 
@@ -206,7 +207,11 @@ internal sealed partial class MainWindow
     public void AcceptActivation(AppActivationArguments args)
     {
         WindowAttention.Show(this);
-        if (args.Data is ILaunchActivatedEventArgs launch && string.IsNullOrWhiteSpace(LaunchInput(launch.Arguments))) return;
+        if (args.Data is ILaunchActivatedEventArgs launch)
+        {
+            try { if (string.IsNullOrWhiteSpace(LaunchInput(launch.Arguments))) return; }
+            catch (FormatException) { notice.Text = "Аргументы открытия не распознаны."; return; }
+        }
         // An activation can arrive while a read or dialog is finishing. Keep
         // it for serial processing instead of asking the user to repeat it.
         if (activationQueue.Count >= 8) { notice.Text = "Ссылки уже ожидают обработки. Дождитесь завершения текущего действия."; return; }
@@ -282,14 +287,21 @@ internal sealed partial class MainWindow
         if (arguments == 0) throw new FormatException();
         try
         {
-            if (count is < 1 or > 2) throw new FormatException();
-            string first = Marshal.PtrToStringUni(Marshal.ReadIntPtr(arguments)) ?? "";
+            if (count is < 1 or > 3) throw new FormatException();
+            string first = ReadArgument(0) ?? "";
             bool executable = string.Equals(Path.GetFileName(first), Path.GetFileName(Environment.ProcessPath), StringComparison.OrdinalIgnoreCase);
+            int offset = executable ? 1 : 0;
+            if (PipeClient.IsPortable && count - offset == 2 && ReadArgument(offset) == "--portable" &&
+                string.Equals(ReadArgument(offset + 1), TarvisUserData.Root, StringComparison.OrdinalIgnoreCase))
+                return null; // Launcher parameters are neither a file nor a deep link.
+            if (count > 2) throw new FormatException();
             if (count == 1) return executable ? null : first;
             if (!executable) throw new FormatException();
             return Marshal.PtrToStringUni(Marshal.ReadIntPtr(arguments, IntPtr.Size));
         }
         finally { LocalFree(arguments); }
+
+        string? ReadArgument(int index) => Marshal.PtrToStringUni(Marshal.ReadIntPtr(arguments, index * IntPtr.Size));
     }
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern nint CommandLineToArgvW(string commandLine, out int count);
