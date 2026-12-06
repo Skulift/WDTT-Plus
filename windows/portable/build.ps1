@@ -69,7 +69,10 @@ try {
     Copy-Item -LiteralPath $candidate -Destination $installer
     (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant() |
         Set-Content -LiteralPath ($installer + '.sha256') -Encoding ascii
-    [IO.Directory]::Delete($work, $true)
+    $resolvedWork = (Resolve-Path -LiteralPath $work).Path
+    $resolvedStage = (Resolve-Path -LiteralPath $artifact.Stage).Path
+    if ($resolvedWork -ne (Join-Path $resolvedStage 'work')) { throw 'Папка промежуточных файлов вышла за пределы сборки.' }
+    Remove-Item -LiteralPath $resolvedWork -Recurse -Force
     Complete-TarvisArtifactOutput $artifact
     Write-Host "Создан портативный EXE: $(Join-Path $out ([IO.Path]::GetFileName($installer)))"
 } finally { Close-TarvisArtifactOutput $artifact }
